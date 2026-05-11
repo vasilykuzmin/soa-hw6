@@ -1,0 +1,4 @@
+confluent-kafka
+protobuf
+python-dotenv
+cassandra-driver
