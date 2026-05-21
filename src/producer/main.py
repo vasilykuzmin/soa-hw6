@@ -42,9 +42,9 @@ async def lifespan(app: FastAPI):
 app = FastAPI(lifespan=lifespan)
 
 @app.post("/event")
-def accept_event(request: Request):
+async def accept_event(request: Request):
     try:
-        body = request.json()
+        body = await request.json()
         event = ParseDict(body, WarehouseEvent())
     except ParseError as e:
         raise HTTPException(status_code=400, detail=f"Invalid event schema: {str(e)}")
