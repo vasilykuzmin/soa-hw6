@@ -3,6 +3,7 @@
 set -e
 
 TOPIC_NAME="warehouse-events"
+DLQ_TOPIC_NAME="warehouse-events-dlq"
 PARTITIONS=1
 REPLICATION_FACTOR=1
 
@@ -27,6 +28,12 @@ kafka-topics --bootstrap-server "$KAFKA_BROKER" \
   --partitions $PARTITIONS \
   --replication-factor $REPLICATION_FACTOR
 
+kafka-topics --bootstrap-server "$KAFKA_BROKER" \
+  --create --if-not-exists \
+  --topic "$DLQ_TOPIC_NAME" \
+  --partitions $PARTITIONS \
+  --replication-factor $REPLICATION_FACTOR
+
 echo "Topic created."
 
 echo "Registering Protobuf schema in Schema Registry..."
@@ -38,6 +45,13 @@ curl -X POST -H "Content-Type: application/vnd.schemaregistry.v1+json" \
     \"schema\": \"$SCHEMA\"
   }" \
   "$SCHEMA_REGISTRY_URL/subjects/$TOPIC_NAME-value/versions"
+
+curl -X POST -H "Content-Type: application/vnd.schemaregistry.v1+json" \
+  --data "{
+    \"schemaType\": \"PROTOBUF\",
+    \"schema\": \"$SCHEMA\"
+  }" \
+  "$SCHEMA_REGISTRY_URL/subjects/$DLQ_TOPIC_NAME-value/versions"
 
 echo "Schema registered (version 1)."
 

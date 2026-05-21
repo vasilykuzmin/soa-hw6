@@ -1,6 +1,6 @@
 -- Create keyspace
 CREATE KEYSPACE IF NOT EXISTS warehouse
-WITH replication = {'class': 'SimpleStrategy', 'replication_factor': 1};
+WITH replication = {'class': 'NetworkTopologyStrategy', 'datacenter1': 3};
 
 USE warehouse;
 

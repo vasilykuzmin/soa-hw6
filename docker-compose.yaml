@@ -40,6 +40,10 @@ services:
         condition: service_completed_successfully
       cassandra-init:
         condition: service_completed_successfully
+      cassandra-2:
+        condition: service_healthy
+      cassandra-3:
+        condition: service_healthy
     environment:
       CASSANDRA_ADDRESS: cassandra
       CASSANDRA_PORT: 9042
@@ -121,30 +125,96 @@ services:
       KAFKA_BROKER: kafka:9093
       SCHEMA_REGISTRY_URL: http://schema-registry:8081
 
-  cassandra:
+  cassandra-init:
     image: cassandra:latest
-    container_name: cassandra
+    container_name: cassandra-init
+    depends_on:
+      cassandra-1:
+        condition: service_healthy
+    volumes:
+      - ./src/cassandra:/src/cassandra
+    entrypoint: ["/bin/sh", "/src/cassandra/init.sh"]
+
+  cassandra-1:
+    image: cassandra:latest
+    container_name: cassandra-1
+    hostname: cassandra-1
     ports:
       - "9042:9042"
     environment:
       - CASSANDRA_CLUSTER_NAME=warehouse_cluster
+      - CASSANDRA_ENDPOINT_SNITCH=GossipingPropertyFileSnitch
+      - CASSANDRA_DC=datacenter1
+      - CASSANDRA_RACK=rack1
+      - CASSANDRA_SEEDS=cassandra-1,cassandra-2,cassandra-3
+      - CASSANDRA_NUM_TOKENS=32
+      - CASSANDRA_LISTEN_ADDRESS=cassandra-1
+      - CASSANDRA_BROADCAST_ADDRESS=cassandra-1
+      - CASSANDRA_RPC_ADDRESS=0.0.0.0
     volumes:
-      - cassandra_data:/var/lib/cassandra
+      - cassandra-data-1:/var/lib/cassandra
+      - ./init-db.cql:/docker-entrypoint-initdb.d/init.cql
     healthcheck:
       test: ["CMD", "cqlsh", "-e", "describe keyspaces"]
       interval: 15s
       timeout: 10s
       retries: 10
 
-  cassandra-init:
+  cassandra-2:
     image: cassandra:latest
-    container_name: cassandra-init
-    depends_on:
-      cassandra:
-        condition: service_healthy
+    container_name: cassandra-2
+    hostname: cassandra-2
+    ports:
+      - "9043:9042"
+    environment:
+      - CASSANDRA_CLUSTER_NAME=warehouse_cluster
+      - CASSANDRA_ENDPOINT_SNITCH=GossipingPropertyFileSnitch
+      - CASSANDRA_DC=datacenter1
+      - CASSANDRA_RACK=rack1
+      - CASSANDRA_SEEDS=cassandra-1,cassandra-2,cassandra-3
+      - CASSANDRA_NUM_TOKENS=32
+      - CASSANDRA_LISTEN_ADDRESS=cassandra-2
+      - CASSANDRA_BROADCAST_ADDRESS=cassandra-2
+      - CASSANDRA_RPC_ADDRESS=0.0.0.0
     volumes:
-      - ./src/cassandra:/src/cassandra
-    entrypoint: ["/bin/sh", "/src/cassandra/init.sh"]
+      - cassandra-data-2:/var/lib/cassandra
+    depends_on:
+      cassandra-1:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "cqlsh", "-e", "describe keyspaces"]
+      interval: 15s
+      timeout: 10s
+      retries: 10
+
+  cassandra-3:
+    image: cassandra:latest
+    container_name: cassandra-3
+    hostname: cassandra-3
+    ports:
+      - "9044:9042"
+    environment:
+      - CASSANDRA_CLUSTER_NAME=warehouse_cluster
+      - CASSANDRA_ENDPOINT_SNITCH=GossipingPropertyFileSnitch
+      - CASSANDRA_DC=datacenter1
+      - CASSANDRA_RACK=rack1
+      - CASSANDRA_SEEDS=cassandra-1,cassandra-2,cassandra-3
+      - CASSANDRA_NUM_TOKENS=32
+      - CASSANDRA_LISTEN_ADDRESS=cassandra-3
+      - CASSANDRA_BROADCAST_ADDRESS=cassandra-3
+      - CASSANDRA_RPC_ADDRESS=0.0.0.0
+    volumes:
+      - cassandra-data-3:/var/lib/cassandra
+    depends_on:
+      cassandra-1:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "cqlsh", "-e", "describe keyspaces"]
+      interval: 15s
+      timeout: 10s
+      retries: 10
 
 volumes:
-  cassandra_data:
+  cassandra-data-1:
+  cassandra-data-2:
+  cassandra-data-3:

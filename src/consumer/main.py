@@ -1,8 +1,11 @@
-from confluent_kafka import Consumer, KafkaError, KafkaException
+from confluent_kafka import Consumer, KafkaError, KafkaException, Producer
 import sys
 import signal
 import logging
 import os
+import traceback
+import datetime
+import json
 from google.protobuf.json_format import Parse, ParseDict
 
 from event_consumer import EventConsumer
@@ -18,6 +21,7 @@ CASSANDRA_KEYSPACE = os.getenv('CASSANDRA_KEYSPACE', 'warehouse')
 KAFKA_BROKER = os.getenv("KAFKA_BROKER", "kafka:9093")
 KAFKA_TOPIC = os.getenv('KAFKA_TOPIC', 'warehouse-events')
 KAFKA_GROUP_ID = os.getenv('KAFKA_GROUP_ID', 'warehouse-state-consumer')
+KAFKA_DLQ_TOPIC = os.getenv('KAFKA_DLQ_TOPIC', 'warehouse-events-dlq')
 
 conf = {
     'bootstrap.servers': KAFKA_BROKER,
@@ -25,6 +29,14 @@ conf = {
     'auto.offset.reset': 'earliest',
     'enable.auto.commit': False,
     'session.timeout.ms': 6000,
+}
+
+producer_conf = {
+    'bootstrap.servers': KAFKA_BROKER,
+    'acks': 'all',
+    'retries': 3,
+    'retry.backoff.ms': 500,
+    'request.timeout.ms': 5000,
 }
 
 running = True
@@ -38,6 +50,7 @@ def main():
     logger.info(f"Starting")
 
     event_consumer = EventConsumer(CASSANDRA_ADDRESS, CASSANDRA_PORT, CASSANDRA_KEYSPACE)
+    event_producer = Producer(producer_conf)
 
     consumer = Consumer(conf)
     consumer.subscribe([KAFKA_TOPIC])
@@ -56,13 +69,25 @@ def main():
                 else:
                     raise KafkaException(msg.error())
             else:
-                logger.debug(f"Processing new event")
-                event = Parse(msg.value().decode('utf-8'), WarehouseEvent())
-                logger.debug(f"Parse event protobuf: {event}")
-                event_consumer.consume(event)
-                logger.debug(f"Consumed an event")
+                try:
+                    raw_event = msg.value().decode('utf-8')
+                    event = Parse(raw_event, WarehouseEvent())
+                    event_consumer.consume(event)
+                except Exception as e:
+                    broken_event = {
+                        'event': raw_event,
+                        'err': str(e),
+                        'stacktrace': traceback.format_exc(),
+                        'kafka_partition': msg.partition(),
+                        'kafka_offset': msg.offset(),
+                        'timestamp': datetime.datetime.now().isoformat(),
+                    }
+
+                    logger.error(f'Error processing event: {broken_event}')
+                    event_producer.produce(KAFKA_DLQ_TOPIC, value=json.dumps(broken_event))
+                    event_producer.flush()
+
                 consumer.commit(message=msg, asynchronous=False)
-                logger.debug(f"Acked event")
 
     except KeyboardInterrupt:
         logger.info("Interrupted by user")
